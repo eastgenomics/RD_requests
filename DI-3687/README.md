@@ -25,8 +25,8 @@ searching DNAnexus (e.g. after changing the plotting code), run `python plot.py`
 
 | # | Step | Where | Output |
 |---|---|---|---|
-| 1 | Search for flagstat files: the newest `multiqc_samtools_flagstat.txt` per project | [`dx_search.search`](dx_search/search.py) + [flagstat.py](dx_search/configs/flagstat.py) | |
-| 2 | Search for QC status files: the newest root-level `_QC_Status.xlsx` per project | [`dx_search.search`](dx_search/search.py) + [qc_status.py](dx_search/configs/qc_status.py) | |
+| 1 | Search for flagstat files: the newest `multiqc_samtools_flagstat.txt` per project | [`dx_search.search`](dx_search/search.py) + [flagstat.py](dx_search/configs/flagstat.py) | `flagstat_files.json` |
+| 2 | Search for QC status files: the newest root-level `_QC_Status.xlsx` per project | [`dx_search.search`](dx_search/search.py) + [qc_status.py](dx_search/configs/qc_status.py) | `qc_status_files.json` |
 | 3 | Read and concatenate the flagstat files | [`gather_flagstats`](flagstat_reader.py) | |
 | 4 | Read and concatenate the QC status files | [`gather_qc_status`](qc_status.py) | |
 | 5 | Write the raw tables, so they can be inspected if a later step fails | [`run.py`](run.py) | `flagstat_combined.tsv`, `qc_statuses_combined.tsv` |
@@ -48,19 +48,23 @@ What stops the run and what is only logged:
 | A file cannot be read or parsed | Error naming the file and project |
 | The same sample twice within a project (`project_sample_key` repeated in a table) | Error naming the keys. The same sample in different projects is fine |
 | A metric or `flagstat_total` is missing, not finite, or `flagstat_total` is 0 or less | Error naming the run, sample and column |
+| A threshold with an unknown `metric`, neither or both of `y` and `x`, or an `x` that is not a run name | Error |
 | Flagstat sample with no QC row | Warning listing the `project_sample_key`s. Kept with no status, so treated as passing |
 | QC row with no flagstat sample | Warning listing the `project_sample_key`s. Dropped |
+| QC row with no sample name, but with a status or reason | Warning naming the project and spreadsheet rows. Row removed |
 | `QC_Status` not `PASS`, `WARNING`, `FAIL` or `CANCELLED` | Warning. Treated as no status |
-| Project with neither file | Not noticed |
 
 ## 1. Search ([dx_search](dx_search))
 
 [dx_search](dx_search) is generic: each config defines `project_search`, `file_search`, optional `project_filters` /
-`file_filters` and `deduplicate`. It only searches for files; `search()` logs a summary of the files, excluded files and
+`file_filters` and `deduplicate`. It only searches for files; `search()` saves the result to the config's `output_file` (JSON, written even when nothing
+is found) and logs a summary of the files, excluded files and
 duplicate files at the end. The flagstat and QC status files are two separate searches.
 
 Configs: [flagstat.py](dx_search/configs/flagstat.py) and [qc_status.py](dx_search/configs/qc_status.py), which share
-the `project_search` in [common.py](dx_search/configs/common.py). Both keep the newest file per project. See the
+the `project_search` and `project_filters` (projects excluded by name) in [common.py](dx_search/configs/common.py). Both keep
+the newest file per project. `search()` logs the number and names of the excluded projects, and the output JSON lists them
+under `excluded_projects`. See the
 configs for the search parameters.
 
 ## 2. Read
@@ -78,9 +82,6 @@ looks up each project's name and creation time, reads every file and concatenate
     in one run, so its Reasons are not read).
   - Other columns and the run-level block to the right of the table are ignored.
   - `FAILED` is treated as `FAIL`.
-
-A project with no flagstat or no QC file simply has no rows in that table. A project with neither file is not
-noticed. A run that should not be analysed is excluded by editing the `dx_search` configs, not in the app.
 
 The raw tables are written to `output/` (`flagstat_combined.tsv`, `qc_statuses_combined.tsv`) before any checks, so they can be
 inspected if a check stops the run.
@@ -119,8 +120,18 @@ missing or not finite, or `flagstat_total` is 0 or less.
 | `mate_diff_chr_pct.html` | `with mate mapped to a different chr_passed` |
 | `mate_diff_chr_mapq5_pct.html` | `with mate mapped to a different chr (mapQ >= 5)_passed` |
 
-One box per run (by project creation date), every sample as a point (name and value on hover), overall mean and
-±1, ±2 and ±3 SD lines (`SD_LINES`). `FAIL`/`CANCELLED` samples are plotted as red dots and `WARNING` samples as
-orange dots (`QC_COLOURS`), with the sample name, status and QC `Reason` (when there is one) on hover, but are excluded
-from the statistics (the boxes, mean and SD, `split_by_qc`), as are the
-figures in `summary.txt`. Samples with no QC status are treated as passing. No warning/fail thresholds. Metrics are set in `PLOT_METRICS` in [flagstat_plot.py](flagstat_plot.py).
+One box per run (by project creation date), every sample as a point (name and value on hover). `FAIL`/`CANCELLED`
+samples are plotted as red dots and `WARNING` samples as orange dots (`QC_COLOURS`), with the sample name, status and QC
+`Reason` (when there is one) on hover, but are excluded from the statistics (the boxes, median, mean and SD,
+`split_by_qc`), as are the figures in `summary.txt`. Samples with no QC status are treated as passing. Metrics are set in
+`PLOT_METRICS` in [flagstat_plot.py](flagstat_plot.py).
+
+The median, mean and SD are calculated over all included samples pooled across runs (sample SD). Click an entry in the
+plot legend to show or hide it: the red and orange dots, the median line and the ±1, ±2 and ±3 SD lines (`SD_LINES`, one
+entry for all six), both shown when the plot opens, the mean line (hidden) and each threshold line.
+
+### Threshold lines
+
+Lines are set in [plot_thresholds.py](plot_thresholds.py), one entry in `THRESHOLDS` per line, then redrawn with
+`python plot.py`. Each entry has the `metric` (plot) to draw it on, a `y` value (horizontal line, % of total reads) or an
+`x` run name (vertical line), and optionally a `colour` and `label`. Keys the plots don't use are ignored.
