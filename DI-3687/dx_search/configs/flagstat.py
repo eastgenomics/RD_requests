@@ -1,9 +1,10 @@
-from dx_search.configs.common import PROJECT_SEARCH
+from dx_search.configs.common import PROJECT_FILTERS, PROJECT_SEARCH
 
 CONFIG = {
     "log_level": "INFO",
     "output_file": "output/flagstat_files.json",
     "project_search": PROJECT_SEARCH,
+    "project_filters": PROJECT_FILTERS,
     # Folder varies between runs (eggd_MultiQC/multiqc_data, <run>-multiqc_data, root), so don't filter on it
     "file_search": {
         "classname": "file",
