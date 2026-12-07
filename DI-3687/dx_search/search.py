@@ -14,7 +14,35 @@ logger = logging.getLogger(__name__)
 
 def search(config: dict[str, Any]) -> dict[str, list]:
     """
-    Find projects and files in DNAnexus according to a config dict.
+    Find projects and files in DNAnexus according to a config dict, and save the result to the config's output_file.
+
+    Parameters
+    ----------
+    config : dict
+        Search config (see configs/flagstat.py for the expected keys). If it has an output_file, the result is
+        written there as JSON, including when nothing is found.
+
+    Returns
+    -------
+    dict
+        Keys: files, excluded_files, duplicates, excluded_projects. Each file
+        is the dxpy find_data_objects result dict (id, project, describe).
+    """
+    output_dict = _find_files(config)
+
+    output_file = config.get("output_file")
+    if output_file:
+        Path(output_file).parent.mkdir(parents=True, exist_ok=True)
+        with open(output_file, "w") as f:
+            json.dump(output_dict, f, indent=2)
+        logger.info("Output saved to %s", output_file)
+
+    return output_dict
+
+
+def _find_files(config: dict[str, Any]) -> dict[str, list]:
+    """
+    Find, filter and deduplicate the files for a config dict, without saving anything.
 
     Parameters
     ----------
@@ -24,8 +52,7 @@ def search(config: dict[str, Any]) -> dict[str, list]:
     Returns
     -------
     dict
-        Keys: files, excluded_files, duplicates, excluded_projects. Each file
-        is the dxpy find_data_objects result dict (id, project, describe).
+        Keys: files, excluded_files, duplicates, excluded_projects, as returned by search
     """
     output_dict = {
         "files": [],
@@ -104,13 +131,6 @@ def main(argv=None):
     logger.info("Loaded configuration from\n %s", json.dumps(config, indent=2))
 
     output_dict = search(config)
-
-    output_file = config.get("output_file")
-    if output_file:
-        Path(output_file).parent.mkdir(parents=True, exist_ok=True)
-        with open(output_file, "w") as f:
-            json.dump(output_dict, f, indent=2)
-        logger.info("Output saved to %s", output_file)
 
     if config.get("emit_json") is True:
         sys.stdout.write(json.dumps(output_dict, indent=2))
