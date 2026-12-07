@@ -77,6 +77,14 @@ def _find_files(config: dict[str, Any]) -> dict[str, list]:
         project_filter_results = filter_dx_dicts(projects, project_filter_configs)
         output_dict["excluded_projects"].extend(project_filter_results["excluded"].values())
         projects = project_filter_results["included"]
+        logger.info(
+            "Excluded %d projects: %s",
+            len(project_filter_results["excluded"]),
+            [
+                project.get("describe", {}).get("name", id_)
+                for id_, project in project_filter_results["excluded"].items()
+            ],
+        )
 
         if not projects:
             logger.info(
