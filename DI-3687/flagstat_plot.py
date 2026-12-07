@@ -10,6 +10,11 @@ QC_COLOURS = {"FAIL": "red", "CANCELLED": "red", "WARNING": "orange"}
 # Standard deviations from the mean to draw lines at
 SD_LINES = (1, 2, 3)
 
+# Colours of the statistics lines. Each is a legend entry that can be clicked on and off
+MEDIAN_COLOUR = "blue"
+MEAN_COLOUR = "green"
+SD_COLOUR = "gray"
+
 # Percentage columns to add and plot: name -> count column. Percentages are count / flagstat_total * 100,
 # the same denominator MultiQC uses for its "Percentage of total" flagstat table.
 PLOT_METRICS = {
@@ -127,11 +132,104 @@ def _hover_text(df, status, width=60):
     return text + wrapped
 
 
-def make_plot(df, column, title):
+def validate_thresholds(thresholds, metrics=PLOT_METRICS):
     """
-    Box plot of a metric per run (ordered by project creation), with overall mean and +/-1, 2 and 3 SD lines.
-    The boxes, mean and SD use only the samples from split_by_qc's included set. Failed and cancelled samples are
-    plotted as red dots and warning samples as orange dots on top.
+    Check the threshold entries from plot_thresholds.THRESHOLDS before any plot is made. Only the keys used by the
+    plots (metric, y, x) are checked, and any other keys in an entry are ignored.
+
+    Parameters
+    ----------
+    thresholds : list of dict
+        Each has a metric and either y or x, and optionally colour and label
+    metrics : dict
+        Metrics that can be plotted, keyed by percentage column name (default PLOT_METRICS)
+
+    Raises
+    ------
+    ValueError
+        If an entry has an unknown metric, or does not have exactly one of y and x
+    """
+    for number, threshold in enumerate(thresholds, start=1):
+        if threshold.get("metric") not in metrics:
+            raise ValueError(
+                f"Threshold {number}: metric must be one of {list(metrics)}, got {threshold.get('metric')!r}"
+            )
+        if ("y" in threshold) == ("x" in threshold):
+            raise ValueError(f"Threshold {number}: give exactly one of 'y' and 'x'")
+
+
+def _add_line(fig, name, colour, y=None, x=None, label=None, dash="solid", legendgroup=None, visible=True, legend=True):
+    """
+    Add a horizontal (y) or vertical (x) line across the whole plot as a trace, so that clicking its legend entry
+    shows or hides it.
+
+    A horizontal line is drawn on a hidden overlay x axis (xaxis2) and a vertical line on a hidden overlay y axis
+    (yaxis2), both running 0 to 1, so the line spans the full plot however the main axes are zoomed. make_plot
+    defines those two axes.
+
+    Parameters
+    ----------
+    fig : plotly.graph_objects.Figure
+        Figure to add the line to
+    name : str
+        Legend text
+    colour : str
+        Line colour (any CSS colour name or hex value)
+    y : float, optional
+        Value of a horizontal line on the y axis
+    x : str, optional
+        Run name of a vertical line on the x axis
+    label : str, optional
+        Text written at the end of the line
+    dash : str
+        Plotly line dash style
+    legendgroup : str, optional
+        Lines with the same group are shown and hidden together (default: the line's own name)
+    visible : bool or str
+        True to show the line when the plot opens, "legendonly" to start hidden
+    legend : bool
+        False to leave the line out of the legend, so it only follows its legendgroup
+
+    Raises
+    ------
+    ValueError
+        If neither or both of y and x are given
+    """
+    if (y is None) == (x is None):
+        raise ValueError("Give exactly one of y and x")
+    if y is not None:
+        position = {"x": [0, 1], "y": [y, y], "xaxis": "x2"}
+        label_position = "middle right"
+    else:
+        position = {"x": [x, x], "y": [0, 1], "yaxis": "y2"}
+        label_position = "top center"
+    fig.add_trace(
+        go.Scatter(
+            **position,
+            mode="lines+text",
+            line={"color": colour, "dash": dash, "width": 2},
+            text=["", label or ""],
+            textposition=label_position,
+            textfont={"color": colour},
+            cliponaxis=False,
+            name=name,
+            legendgroup=legendgroup or name,
+            showlegend=legend,
+            visible=visible,
+            hoverinfo="skip",
+        )
+    )
+
+
+def make_plot(df, column, title, thresholds=()):
+    """
+    Box plot of a metric per run (ordered by project creation). The boxes, median, mean and SD use only the samples
+    from split_by_qc's included set. Failed and cancelled samples are plotted as red dots and warning samples as
+    orange dots on top.
+
+    Each of these is a separate legend entry that can be clicked on and off: the red and orange dots, the median
+    line and the +/-1, 2 and 3 SD lines (both shown when the plot opens), the mean line (hidden when it opens) and each
+    threshold line.
 
     Parameters
     ----------
@@ -141,10 +239,18 @@ def make_plot(df, column, title):
         Percentage column to plot
     title : str
         Plot title, followed by the sample and run counts
+    thresholds : list of dict
+        Threshold lines for this metric (see plot_thresholds.THRESHOLDS), each with y or x, and optionally colour
+        and label
 
     Returns
     -------
     plotly.graph_objects.Figure
+
+    Raises
+    ------
+    ValueError
+        If a threshold's x is not the name of a run in df
     """
     run_order = df.sort_values(["project_created", "run"])["run"].unique().tolist()
     included, excluded = split_by_qc(df)
@@ -189,21 +295,33 @@ def make_plot(df, column, title):
             )
         )
 
+    median = included[column].median()
     mean, std = included[column].mean(), included[column].std()
-    fig.add_hline(
-        y=mean,
-        line_color="green",
-        annotation_text=f"<b>Mean: {mean:.3f}<br>SD: {std:.3f}</b>",
-        annotation_position="right",
-    )
-    for n_sd in SD_LINES:
-        for sign in (1, -1):
-            fig.add_hline(
-                y=mean + sign * n_sd * std,
-                line_dash="dot",
-                annotation_text=f"<b>{'+' if sign > 0 else '-'}{n_sd}SD: {mean + sign * n_sd * std:.3f}</b>",
-                annotation_position="right",
-            )
+    _add_line(fig, f"Median {median:.3f}", MEDIAN_COLOUR, y=median, label=f"<b>Median: {median:.3f}</b>")
+    _add_line(fig, f"Mean {mean:.3f}", MEAN_COLOUR, y=mean, label=f"<b>Mean: {mean:.3f}</b>", visible="legendonly")
+
+    # The SD lines share a legend group, so one legend entry shows or hides all of them
+    sd_lines = [(n_sd, sign) for n_sd in SD_LINES for sign in (1, -1)]
+    for number, (n_sd, sign) in enumerate(sd_lines):
+        value = mean + sign * n_sd * std
+        _add_line(
+            fig,
+            f"+/-{'/'.join(str(n) for n in SD_LINES)} SD (SD {std:.3f})",
+            SD_COLOUR,
+            y=value,
+            label=f"<b>{'+' if sign > 0 else '-'}{n_sd}SD: {value:.3f}</b>",
+            dash="dot",
+            legendgroup="sd",
+            legend=number == 0,
+        )
+
+    for threshold in thresholds:
+        axis = "y" if "y" in threshold else "x"
+        value = threshold[axis]
+        if axis == "x" and value not in run_order:
+            raise ValueError(f"Threshold x must be the name of a run, got {value!r}")
+        name = threshold.get("label", f"{axis} = {value}")
+        _add_line(fig, name, threshold.get("colour", "black"), label=f"<b>{name}</b>", **{axis: value})
 
     excluded_text = f", {len(excluded)} warning/failed excluded from statistics" if len(excluded) else ""
     fig.update_xaxes(tickangle=45, title_text="Run")
@@ -212,5 +330,10 @@ def make_plot(df, column, title):
         title_text=f"{title} - {len(included)} samples{excluded_text}, {len(run_order)} runs",
         title_x=0.5,
         boxmode="overlay",
+        # Hidden overlay axes that the horizontal (x2) and vertical (y2) lines are drawn on, see _add_line
+        xaxis2={"overlaying": "x", "range": [0, 1], "visible": False, "fixedrange": True},
+        yaxis2={"overlaying": "y", "range": [0, 1], "visible": False, "fixedrange": True},
+        # Room on the right for the line labels
+        margin={"r": 140},
     )
     return fig
