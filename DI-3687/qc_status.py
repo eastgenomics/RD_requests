@@ -36,7 +36,7 @@ def _normalise_header(header):
 def read_qc_status(file, project_info):
     """
     Read one <run>_QC_Status.xlsx from DNAnexus into a cleaned df of Sample, QC_Status, Reason, project_id and run
-    (project name).
+    (project name). Leading and trailing spaces are removed from Sample and QC_Status.
 
     Called by gather_files, which passes project_info: the name and creation time of the file's project, from
     gather.get_project_info. Only the name is used here.
@@ -51,7 +51,8 @@ def read_qc_status(file, project_info):
     Returns
     -------
     pd.DataFrame
-        Sample, QC_Status, Reason, project_id and run for every sample listed
+        Sample, QC_Status, Reason, project_id and run for every sample listed. Rows with no Sample are removed, with a
+        warning if they have a QC_Status or Reason
 
     Raises
     ------
@@ -72,7 +73,20 @@ def read_qc_status(file, project_info):
     if missing:
         raise ValueError(f"Columns not found: {sorted(missing)}. Headers present: {list(df.columns)}")
 
-    df = df[list(rename)].rename(columns=rename).dropna(subset=["Sample"])
+    df = df[list(rename)].rename(columns=rename)
+    df["Sample"] = df["Sample"].astype("string").str.strip().replace("", pd.NA)
+
+    # Empty rows are normal in a spreadsheet and are removed quietly. A status or reason with no sample name is not
+    no_sample = df["Sample"].isna()
+    populated = no_sample & df.drop(columns="Sample").notna().any(axis=1)
+    if populated.any():
+        logger.warning(
+            "%s: removed %d rows with a QC_Status or Reason but no Sample (spreadsheet rows %s)",
+            project_info["name"],
+            populated.sum(),
+            (df.index[populated] + 2).tolist(),
+        )
+    df = df[~no_sample]
     if "Reason" not in df.columns:
         df["Reason"] = pd.NA
 
