@@ -135,3 +135,20 @@ entry for all six), both shown when the plot opens, the mean line (hidden) and e
 Lines are set in [plot_thresholds.py](plot_thresholds.py), one entry in `THRESHOLDS` per line, then redrawn with
 `python plot.py`. Each entry has the `metric` (plot) to draw it on, a `y` value (horizontal line, % of total reads) or an
 `x` run name (vertical line), and optionally a `colour` and `label`. Keys the plots don't use are ignored.
+
+## Test scripts
+
+Standalone scripts for comparing the current raw count warning rules (Dias Manual v35: supplementary alignments
+≥ 0.65M reads, mate mapped to a different chr ≥ 1.32M reads) with the proposed mean + 3 SD percentage thresholds. Run
+`python run.py` first, as they read `output/plots/flagstat_with_pct.tsv`. They are not part of the main pipeline.
+
+- `table_supplementary.py` and `table_mate_diff_chr.py`: one script per metric, run with `python <script>`. The threshold is
+  the mean + 3 SD of the included samples (not `FAIL`, `CANCELLED` or `WARNING`), rounded to 2 dp. They print a Markdown
+  table (pasteable into Confluence) of how many of all samples each rule flags: raw count rule, mean + 3 SD rule, both,
+  raw count only and mean + 3 SD only.
+- `run_261111.py`: the same comparison for the failed run `261111_A01295_0876_BHHN5VDMX2` (CEN), whose project was renamed
+  from `002_` to `003_` so the usual search doesn't find it. It searches DNAnexus using
+  [run_261111_flagstat.py](dx_search/configs/run_261111_flagstat.py), reads the flagstat files (no QC status file in this
+  project), drops controls and prints, per metric, the samples flagged by each rule plus the run's median and range.
+  Thresholds come from the included samples in `flagstat_with_pct.tsv`. Output goes to `output/run_261111_0876/`, the
+  rest of `output/` is not touched.
