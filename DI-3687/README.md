@@ -149,6 +149,6 @@ Standalone scripts for comparing the current raw count warning rules (Dias Manua
 - `run_261111.py`: the same comparison for the failed run `261111_A01295_0876_BHHN5VDMX2` (CEN), whose project was renamed
   from `002_` to `003_` so the usual search doesn't find it. It searches DNAnexus using
   [run_261111_flagstat.py](dx_search/configs/run_261111_flagstat.py), reads the flagstat files (no QC status file in this
-  project), drops controls and prints, per metric, the samples flagged by each rule plus the run's median and range.
+  project), drops controls and prints, for mate mapped to a different chromosome only, the samples flagged by each rule plus the run's median and range.
   Thresholds come from the included samples in `flagstat_with_pct.tsv`. Output goes to `output/run_261111_0876/`, the
   rest of `output/` is not touched.
