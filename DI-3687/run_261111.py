@@ -40,6 +40,11 @@ def main():
 
     # Thresholds from the usual dataset's included samples
     reference_included, _ = split_by_qc(pd.read_csv(REFERENCE, sep="\t"))
+    if len(reference_included) < 2:
+        raise SystemExit(
+            "Need at least 2 included reference samples to calculate a standard deviation, "
+            f"found {len(reference_included)}"
+        )
 
     print(f"\nRun samples: {len(run_df)} (controls removed)")
     mean, std = reference_included[PCT_COL].mean(), reference_included[PCT_COL].std()
