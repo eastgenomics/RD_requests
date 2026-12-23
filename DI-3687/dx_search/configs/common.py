@@ -16,6 +16,7 @@ PROJECT_FILTERS = [
         "mode": "list",
         "pattern": [
             "002_260927_A01303_0858_AHH7Y3DMX2_38_CEN",
+            "002_260828_A01295_0842_BHGWWLDMX2_38_CEN"
         ],
         "outcome": "exclude",
     },
